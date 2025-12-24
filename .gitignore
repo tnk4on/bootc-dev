@@ -1,0 +1,20 @@
+# Build artifacts
+artifacts/
+remote_rpmbuild_artifacts/
+*.tar.gz
+*.rpm
+
+# Personal notes (managed separately)
+HANDOFF.md
+
+# macOS
+.DS_Store
+._*
+
+# Temporary files
+*.tmp
+*.log
+
+# bootc is managed as a git submodule
+# Do not add bootc/ to .gitignore - it will be tracked by .gitmodules
+

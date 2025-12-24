@@ -1,0 +1,54 @@
+# Fedora-based RPM build image for bootc
+# Used for building bootc RPM packages
+FROM registry.fedoraproject.org/fedora:latest
+
+ENV HOME=/root \
+    CARGO_HOME=/root/.cargo \
+    RUSTUP_HOME=/root/.rustup \
+    PATH=/root/.cargo/bin:$PATH
+
+# Install Rust toolchain
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && \
+    rustup toolchain install stable && \
+    rustup default stable
+
+# Install build tooling and RPM build dependencies
+RUN dnf -y update && \
+    dnf -y install \
+      rpm-build \
+      rpmdevtools \
+      dnf-plugins-core \
+      make \
+      gcc \
+      gcc-c++ \
+      tar \
+      xz \
+      zstd \
+      bsdtar \
+      which \
+      findutils \
+      sudo \
+      curl \
+      git \
+      python3 \
+      python3-pip \
+      libzstd-devel \
+      openssl-devel \
+      ostree \
+      ostree-devel \
+      glib2-devel \
+      systemd \
+      systemd-devel \
+      skopeo \
+      bash-completion \
+      zsh \
+      fish \
+      # Build dependencies for bootc SRPM
+      cargo-rpm-macros \
+      golang-github-cpuguy83-md2man \
+      && \
+    dnf clean all
+
+WORKDIR /work
+CMD ["/bin/bash"]
+
