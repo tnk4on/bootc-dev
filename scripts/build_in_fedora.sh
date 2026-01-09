@@ -10,6 +10,7 @@
 #   --release           リリースビルド (デフォルト: debug)
 #   --test              ビルド後にテストを実行
 #   --completion-test   シェル補完のテストを実行
+#   --validate          Validateを実行 (フォーマット、clippy、doc生成など)
 #   --clean             クリーンビルド (target削除)
 #   --no-cache          コンテナイメージをキャッシュなしでビルド
 #   -r, --remote HOST   リモートホストで実行
@@ -28,6 +29,7 @@ PROJECT_ROOT="$WORKSPACE_ROOT/bootc"
 RELEASE_BUILD=false
 RUN_TESTS=false
 COMPLETION_TEST=false
+RUN_VALIDATE=false
 CLEAN_BUILD=false
 NO_CACHE=false
 REMOTE_HOST=""
@@ -57,6 +59,7 @@ show_help() {
   --release           リリースビルド (デフォルト: debug)
   --test              ビルド後にユニットテストを実行
   --completion-test   シェル補完のテストを実行
+  --validate          Validateを実行 (フォーマット、clippy、doc生成など)
   --clean             クリーンビルド (target削除)
   --no-cache          コンテナイメージをキャッシュなしでビルド
   -r, --remote HOST   リモートホストで実行 (SSH config で設定したホスト名)
@@ -71,6 +74,9 @@ show_help() {
 
   # リモートで補完テスト
   ./scripts/build_in_fedora.sh -r bootc-builder --completion-test
+
+  # リモートでvalidate
+  ./scripts/build_in_fedora.sh -r bootc-builder --validate
 
 SSH config の設定例 (~/.ssh/config):
   Host bootc-builder
@@ -94,6 +100,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --completion-test)
             COMPLETION_TEST=true
+            shift
+            ;;
+        --validate)
+            RUN_VALIDATE=true
             shift
             ;;
         --clean)
@@ -499,6 +509,28 @@ fi
         log_success "シェル補完テスト完了"
     fi
     
+    # Step 8: Validate
+    if [[ "$RUN_VALIDATE" == "true" ]]; then
+        log_info "Step 8: Validateを実行中..."
+        
+        ssh "${SSH_OPTS[@]}" "$REMOTE_HOST" "
+            cd ~/$REMOTE_WORK_DIR/src
+            podman run --rm \\
+                --security-opt label=disable \\
+                -v \$(pwd):/work \\
+                -w /work \\
+                $CONTAINER_IMAGE \\
+                make validate
+        " 2>&1
+        
+        if [ $? -eq 0 ]; then
+            log_success "Validate完了"
+        else
+            log_error "Validate失敗"
+            exit 1
+        fi
+    fi
+    
     log_success "リモートビルド完了！"
 }
 
@@ -506,17 +538,89 @@ fi
 # ローカル実行
 # =============================================================================
 run_locally() {
-    log_error "ローカル実行にはPodmanが必要です。"
-    log_info "リモートホストで実行するには --remote オプションを使用してください:"
-    echo ""
-    echo "  ./scripts/build_in_fedora.sh --remote bootc-builder"
-    echo ""
-    echo "SSH config でホストを設定してください (~/.ssh/config):"
-    echo "  Host bootc-builder"
-    echo "      HostName 192.168.1.100"
-    echo "      User builder"
-    echo ""
-    exit 1
+    if ! command -v podman >/dev/null 2>&1; then
+        log_error "Podmanがインストールされていません。"
+        log_info "リモートホストで実行するには --remote オプションを使用してください:"
+        echo ""
+        echo "  ./scripts/build_in_fedora.sh --remote bootc-builder"
+        echo ""
+        exit 1
+    fi
+    
+    if ! podman info >/dev/null 2>&1; then
+        log_error "Podmanが動作していません。"
+        log_info "Podmanを起動するか、リモートホストで実行してください:"
+        echo ""
+        echo "  ./scripts/build_in_fedora.sh --remote bootc-builder"
+        echo ""
+        exit 1
+    fi
+    
+    log_info "ローカルでコンテナ実行を開始..."
+    
+    cd "$PROJECT_ROOT"
+    
+    # Step 1: Containerfile作成
+    log_info "Step 1: Containerfile作成..."
+    cat > Containerfile.fedora-dev << 'CEOF'
+FROM registry.fedoraproject.org/fedora:latest
+
+ENV HOME=/root \
+    CARGO_HOME=/root/.cargo \
+    RUSTUP_HOME=/root/.rustup \
+    PATH=/root/.cargo/bin:$PATH
+
+RUN dnf -y update && \
+    dnf -y install \
+        gcc gcc-c++ make cmake pkgconfig \
+        ostree-devel glib2-devel openssl-devel libcurl-devel \
+        zlib-devel libzstd-devel libffi-devel \
+        bash-completion zsh fish \
+        git curl jq ca-certificates which \
+        && \
+    dnf clean all
+
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && \
+    rustup toolchain install stable && \
+    rustup default stable
+
+WORKDIR /work
+CMD ["/bin/bash"]
+CEOF
+    
+    # Step 2: コンテナイメージビルド
+    log_info "Step 2: コンテナイメージビルド..."
+    if ! podman images --format '{{.Repository}}:{{.Tag}}' | grep -q "^${CONTAINER_IMAGE}$"; then
+        podman build -t "$CONTAINER_IMAGE" -f Containerfile.fedora-dev .
+    else
+        log_info "イメージ存在確認OK"
+    fi
+    
+    # Step 3: Validate実行
+    if [[ "$RUN_VALIDATE" == "true" ]]; then
+        log_info "Step 3: Validateを実行中..."
+        
+        podman run --rm \
+            -v "$(pwd):/work" \
+            -w /work \
+            "$CONTAINER_IMAGE" \
+            make validate
+        
+        if [ $? -eq 0 ]; then
+            log_success "Validate完了"
+        else
+            log_error "Validate失敗"
+            exit 1
+        fi
+    else
+        log_warn "Validateオプションが指定されていません。"
+        log_info "Validateを実行するには --validate オプションを指定してください:"
+        echo ""
+        echo "  ./scripts/build_in_fedora.sh --validate"
+        echo ""
+    fi
+    
+    log_success "ローカル実行完了！"
 }
 
 # =============================================================================
@@ -531,6 +635,7 @@ main() {
     echo "Release: $RELEASE_BUILD"
     echo "Test: $RUN_TESTS"
     echo "Completion Test: $COMPLETION_TEST"
+    echo "Validate: $RUN_VALIDATE"
     echo "Clean: $CLEAN_BUILD"
     echo "=============================================="
     echo ""

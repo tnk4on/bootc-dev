@@ -221,49 +221,34 @@ ssh $REMOTE "cd ~/$REMOTE_DIR && podman build -f Containerfile.fedora-builder -t
 
 ## 動作確認
 
-### 自動テスト（推奨）
+### 自動テスト
 
 `remote_rpm_build.sh` のStep 9で自動的に以下のテストが実行されます:
 
 1. RPMのインストール
-2. `bootc completion bash/zsh/fish` コマンドで補完スクリプト生成
-3. 各シェルで補完が正しく動作するか検証
+2. `bootc --version` でバージョン確認
+3. `bootc completion bash` が動作するか確認
+
+テストをスキップするには `--skip-test` オプションを使用します。
 
 ### 手動テスト
 
 ```bash
-# 単体でテストスクリプトを実行
-./scripts/test_completion_remote.sh --host bootc-builder
-
-# または手動でコンテナ内テスト
+# コンテナ内でRPMをインストールしてテスト
 ssh $REMOTE "
     podman run --rm --entrypoint /bin/bash \
         --security-opt label=disable \
-        -v ~/$REMOTE_DIR/rpmbuild/RPMS/x86_64:/rpms:ro \
+        -v ~/bootc-srpm-work/rpmbuild/RPMS/x86_64:/rpms:ro \
         registry.redhat.io/rhel10/rhel-bootc:latest \
         -c '
             rpm -Uvh --force /rpms/bootc-*.x86_64.rpm
             bootc --version
             
-            # Bash補完テスト
+            # 補完スクリプト生成テスト
             bootc completion bash > /tmp/bootc.bash
-            source /tmp/bootc.bash
-            
-            # Zsh補完テスト
             bootc completion zsh > /tmp/_bootc
-            
-            # Fish補完テスト
             bootc completion fish > /tmp/bootc.fish
         '
 "
 ```
-
-### 期待される補完サブコマンド
-
-テストでは以下のサブコマンドが補完候補に含まれることを確認します:
-- `install`
-- `upgrade`
-- `status`
-- `switch`
-- `rollback`
 

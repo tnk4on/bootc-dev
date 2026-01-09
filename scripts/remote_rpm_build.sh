@@ -36,7 +36,7 @@ WORKSPACE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 PROJECT_ROOT="$WORKSPACE_ROOT/bootc"
 WORK_DIR="/tmp/bootc-rpm-build-$$"
 REMOTE_WORK_DIR="bootc-srpm-work"
-VERSION="1.11.0"
+VERSION="1.12.0"
 
 # カラー出力
 RED='\033[0;31m'
@@ -265,7 +265,9 @@ step3_create_tarballs() {
         }
         
         # vendor tarball作成
-        COPYFILE_DISABLE=1 tar -cf "$WORK_DIR/bootc-$VERSION-vendor.tar" vendor
+        # macOS拡張属性を除去してからtar作成（Linux側での警告を抑止）
+        xattr -rc vendor 2>/dev/null || true
+        COPYFILE_DISABLE=1 tar --no-xattrs -cf "$WORK_DIR/bootc-$VERSION-vendor.tar" vendor
         gzip -f "$WORK_DIR/bootc-$VERSION-vendor.tar"
         
         log_success "Vendor tarball: $WORK_DIR/bootc-$VERSION-vendor.tar.gz ($(du -h "$WORK_DIR/bootc-$VERSION-vendor.tar.gz" | cut -f1))"
@@ -274,7 +276,9 @@ step3_create_tarballs() {
     # ソースtarball作成 (vendor-config.toml が含まれる)
     log_info "ソースtarball を作成中..."
     cd "$WORK_DIR"
-    COPYFILE_DISABLE=1 tar -cf "bootc-$VERSION.tar" "bootc-$VERSION"
+    # macOS拡張属性を除去してからtar作成（Linux側での警告を抑止）
+    xattr -rc "bootc-$VERSION" 2>/dev/null || true
+    COPYFILE_DISABLE=1 tar --no-xattrs -cf "bootc-$VERSION.tar" "bootc-$VERSION"
     gzip -f "bootc-$VERSION.tar"
     
     log_success "ソースtarball: $WORK_DIR/bootc-$VERSION.tar.gz ($(du -h "bootc-$VERSION.tar.gz" | cut -f1))"
@@ -345,6 +349,9 @@ step5_prepare_spec() {
         log_error "bootc.spec が見つかりません"
         exit 1
     fi
+    
+    # Versionを更新
+    sed -i.bak "s/^Version:.*/Version:        $VERSION/" "$spec_file"
     
     # tar.gz形式に変更
     sed -i.bak "s/bootc-%{version}.tar.zstd/bootc-%{version}.tar.gz/g" "$spec_file"
@@ -442,7 +449,7 @@ step7_run_build() {
 step8_fetch_artifacts() {
     log_info "Step 8: ビルド成果物を取得中..."
     
-    local artifacts_dir="$PROJECT_ROOT/remote_rpmbuild_artifacts/$(date +%Y%m%d_%H%M%S)"
+    local artifacts_dir="$WORKSPACE_ROOT/remote_rpmbuild_artifacts/$(date +%Y%m%d_%H%M%S)"
     mkdir -p "$artifacts_dir"
     
     scp -r "${SSH_OPTS[@]}" "$REMOTE_HOST:~/$REMOTE_WORK_DIR/rpmbuild/RPMS" "$artifacts_dir/" || true
@@ -458,7 +465,7 @@ step8_fetch_artifacts() {
 }
 
 # =============================================================================
-# Step 9: シェル補完テスト (bash, zsh, fish) + rhsm機能確認
+# Step 9: RPM動作確認テスト + rhsm機能確認
 # =============================================================================
 step9_test_completion() {
     if [[ "$SKIP_TEST" == "true" ]]; then
@@ -466,41 +473,31 @@ step9_test_completion() {
         return 0
     fi
     
-    log_info "Step 9: シェル補完テストを実行中 (bash, zsh, fish)..."
+    log_info "Step 9: RPM動作確認テストを実行中..."
     
-    # テストスクリプトを呼び出す
-    if [[ -f "$SCRIPT_DIR/test_completion_remote.sh" ]]; then
-        "$SCRIPT_DIR/test_completion_remote.sh" \
-            --host "$REMOTE_HOST" \
-            --rpm-dir "\$HOME/$REMOTE_WORK_DIR/rpmbuild/RPMS/x86_64"
+    local test_result
+    test_result=$(ssh "${SSH_OPTS[@]}" "$REMOTE_HOST" "
+        podman run --rm --entrypoint /bin/bash \
+            --security-opt label=disable \
+            -v \$HOME/$REMOTE_WORK_DIR/rpmbuild/RPMS/x86_64:/rpms:ro \
+            registry.redhat.io/rhel10/rhel-bootc:latest \
+            -c '
+                rpm -Uvh --force /rpms/bootc-*.x86_64.rpm 2>/dev/null
+                echo \"VERSION: \$(/usr/bin/bootc --version)\"
+                if /usr/bin/bootc completion bash > /dev/null 2>&1; then
+                    echo \"COMPLETION: OK\"
+                else
+                    echo \"COMPLETION: MISSING\"
+                fi
+            '
+    " 2>&1)
+    
+    echo "$test_result"
+    
+    if echo "$test_result" | grep -q "COMPLETION: OK"; then
+        log_success "bootc completion: 動作OK"
     else
-        log_warn "test_completion_remote.sh が見つかりません。簡易テストを実行..."
-        
-        # 簡易テスト
-        local test_result
-        test_result=$(ssh "${SSH_OPTS[@]}" "$REMOTE_HOST" "
-            podman run --rm --entrypoint /bin/bash \
-                --security-opt label=disable \
-                -v \$HOME/$REMOTE_WORK_DIR/rpmbuild/RPMS/x86_64:/rpms:ro \
-                registry.redhat.io/rhel10/rhel-bootc:latest \
-                -c '
-                    rpm -Uvh --force /rpms/bootc-*.x86_64.rpm 2>/dev/null
-                    echo \"VERSION: \$(/usr/bin/bootc --version)\"
-                    if /usr/bin/bootc completion bash > /dev/null 2>&1; then
-                        echo \"COMPLETION: OK\"
-                    else
-                        echo \"COMPLETION: MISSING\"
-                    fi
-                '
-        " 2>&1)
-        
-        echo "$test_result"
-        
-        if echo "$test_result" | grep -q "COMPLETION: OK"; then
-            log_success "bootc completion: 動作OK"
-        else
-            log_warn "bootc completion: 問題あり"
-        fi
+        log_warn "bootc completion: 問題あり"
     fi
     
     # rhsm機能の確認 (--rhsm オプション指定時)

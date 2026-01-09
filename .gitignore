@@ -4,8 +4,14 @@ remote_rpmbuild_artifacts/
 *.tar.gz
 *.rpm
 
+# bootc vendor directory (managed separately, not committed)
+bootc/vendor/
+
 # Personal notes (managed separately)
 HANDOFF.md
+
+# Private PR work repository (managed separately)
+pr-work-private/
 
 # macOS
 .DS_Store

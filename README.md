@@ -5,30 +5,27 @@
 ## ディレクトリ構成
 
 ```
-bootc-workspace/
+bootc-dev/
 ├── bootc/                  # bootc リポジトリ (サブモジュール)
 ├── scripts/                # ビルド・テスト自動化スクリプト
 ├── docs/                   # ドキュメント
 ├── containerfiles/         # コンテナ定義ファイル
+├── AGENTS.md               # AI エージェント用の指示
 └── README.md               # このファイル
 ```
 
-## bootc リポジトリ (PR用)
+## bootc リポジトリ
 
-`bootc/` ディレクトリは upstream の bootc リポジトリのクローンです。
-
-### 現在の変更内容 (PR対象)
+`bootc/` ディレクトリは bootc リポジトリのサブモジュールです。
 
 ```bash
-cd bootc && git status
-# M Cargo.lock
-# M crates/lib/Cargo.toml      # clap_complete をdev-dependenciesに追加
-# M crates/lib/src/cli.rs      # completion サブコマンドを追加
+# サブモジュールの初期化
+git submodule update --init --recursive
+
+# bootc ディレクトリで作業
+cd bootc
+git status
 ```
-
-### PR の目的
-
-`bootc completion {bash|zsh|fish}` サブコマンドを追加し、シェル補完スクリプトを生成可能にする。
 
 ## SSH config の設定
 
@@ -46,31 +43,38 @@ Host bootc-builder
 ### Fedora でのビルド・テスト
 
 ```bash
-# リモートホストでビルド + シェル補完テスト
-./scripts/build_in_fedora.sh --remote bootc-builder --completion-test
+# ローカルでvalidate (フォーマット、clippy、docチェック)
+./scripts/build_in_fedora.sh --validate
+
+# リモートホストでビルド
+./scripts/build_in_fedora.sh --remote bootc-builder
+
+# リモートでvalidate
+./scripts/build_in_fedora.sh --remote bootc-builder --validate
 
 # Rustユニットテストを実行 (cargo test)
 ./scripts/build_in_fedora.sh --remote bootc-builder --test
 
-# リリースビルド + 全テスト
-./scripts/build_in_fedora.sh --remote bootc-builder --release --test --completion-test
+# リリースビルド + テスト
+./scripts/build_in_fedora.sh --remote bootc-builder --release --test
 ```
 
 | オプション | 実行内容 |
 |------------|---------|
 | (なし) | `cargo build` のみ |
+| `--validate` | `make validate` (フォーマット、clippy、docチェック) |
 | `--test` | `cargo build` + `cargo test` (Rustユニットテスト) |
 | `--completion-test` | `cargo build` + シェル補完テスト |
 | `--release` | リリースビルド (最適化あり) |
 | `--clean` | クリーンビルド (target削除) |
 
-### RPM ビルド (RHEL 10用)
+### RPM ビルド
 
 ```bash
 # リモートでRPMビルド
 ./scripts/remote_rpm_build.sh --host bootc-builder
 
-# RHSM機能有効でビルド (publish-rhsm-facts サブコマンド)
+# RHSM機能有効でビルド (RHEL用)
 ./scripts/remote_rpm_build.sh --host bootc-builder --rhsm
 ```
 
@@ -89,8 +93,6 @@ ssh -t bootc-builder 'podman run -it --rm \
 
 # コンテナ内で:
 ./target/debug/bootc --version
-source <(./target/debug/bootc completion bash)
-bootc <TAB><TAB>
 ```
 
 **RHEL (RPMビルド):**
@@ -104,8 +106,6 @@ ssh -t bootc-builder 'podman run -it --rm \
 # コンテナ内で:
 rpm -Uvh --force /rpms/bootc-*.x86_64.rpm
 bootc --version
-source <(bootc completion bash)
-bootc <TAB><TAB>
 ```
 
 ## ドキュメント
@@ -122,4 +122,3 @@ bootc <TAB><TAB>
 - SSH config で設定されたリモート Linux ホスト (Podman インストール済み)
 - macOS / Linux 開発環境
 - Rust/Cargo (vendor tarball 作成用)
-
