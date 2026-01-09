@@ -60,19 +60,21 @@ Before pushing code for the first time in a PR, you MUST:
    - Comments are accurate and helpful
    - No unnecessary or misleading comments are included
 
-2. **Format check**: Always run format checks before pushing:
+2. **Validate check**: Always run validate before pushing:
    ```bash
    cd bootc
-   cargo fmt --check --all
-   # Or to auto-fix formatting issues:
-   cargo fmt --all
-   ```
-   Alternatively, run the full validation:
-   ```bash
-   cd bootc
-   just validate
-   # Or
    make validate
+   # Or
+   just validate
+   ```
+   This runs format checks and clippy with CI-equivalent settings.
+   
+   If running on macOS (where native build may fail due to Linux-specific
+   dependencies), use a container via the provided script:
+   ```bash
+   ./scripts/build_in_fedora.sh --validate
+   # Or for remote execution:
+   ./scripts/build_in_fedora.sh -r <remote-host> --validate
    ```
    This ensures that the code passes the same checks that will run
    in GitHub Actions CI.
@@ -111,6 +113,18 @@ Before pushing code for the first time in a PR, you MUST:
    - If they're in a separate commit: Consider rebasing to exclude them
    - If they're in the same commit: Unstage them with `git restore --staged <file>`
    - If they're from merged PRs: Consider creating a new branch from the latest main
+
+5. **Submodule exclusion**: Do NOT include submodule updates (e.g., `bootc`) in
+   bootc-dev repository commits. Submodule updates should be managed separately.
+   
+   If `git status` shows the submodule as modified:
+   ```bash
+   # Unstage the submodule
+   git restore --staged bootc
+   
+   # Or reset submodule to committed state
+   git submodule update --init
+   ```
 
 ## Reference
 

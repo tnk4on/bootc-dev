@@ -38,6 +38,9 @@ Host bootc-builder
 
 # フルテスト
 ./scripts/build_in_fedora.sh -r bootc-builder --release --test --completion-test
+
+# Validate (PRプッシュ前に推奨)
+./scripts/build_in_fedora.sh -r bootc-builder --validate
 ```
 
 ### ローカルでビルド（Podman必須）
@@ -51,6 +54,9 @@ Host bootc-builder
 
 # ビルド + シェル補完テスト
 ./scripts/build_in_fedora.sh --completion-test
+
+# Validate (フォーマット、clippy、doc生成)
+./scripts/build_in_fedora.sh --validate
 ```
 
 ### オプション一覧
@@ -61,6 +67,7 @@ Host bootc-builder
 | `--release` | リリースビルド (最適化あり) |
 | `--test` | ユニットテストを実行 |
 | `--completion-test` | シェル補完テストを実行 |
+| `--validate` | Validateを実行 (フォーマット、clippy、doc生成など) |
 | `--clean` | target ディレクトリを削除してからビルド |
 | `--no-cache` | コンテナイメージをキャッシュなしでビルド |
 
