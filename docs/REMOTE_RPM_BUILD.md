@@ -189,12 +189,73 @@ stream did not contain valid UTF-8
 ```
 
 **原因**: macOSのリソースフォーク（`._*` ファイル）が含まれている  
-**解決策**: `COPYFILE_DISABLE=1` 環境変数を設定してtar作成
+**解決策**: 以下の3段階で完全に除去する
+
+```bash
+# 1. macOS拡張属性を事前に除去
+xattr -rc vendor 2>/dev/null || true
+xattr -rc bootc-$VERSION 2>/dev/null || true
+
+# 2. COPYFILE_DISABLE=1 でリソースフォーク生成を抑止
+# 3. --no-xattrs で拡張属性ヘッダーの書き込みを防止
+COPYFILE_DISABLE=1 tar --no-xattrs -czf archive.tar.gz directory/
+```
+
+`COPYFILE_DISABLE=1` だけでは既存の拡張属性が残る場合があり、
+Linux側で "unknown extended header keyword" 警告が出ることがある。
+`xattr -rc` と `--no-xattrs` を併用することで完全に抑止できる。
 
 ### コンテナのENTRYPOINT問題
 
 **原因**: Containerfileに `ENTRYPOINT ["/bin/bash", "-lc"]` が設定されている  
 **解決策**: `--entrypoint /bin/bash` で上書き
+
+### RHSM機能の有効化 (%bcond の注意点)
+
+specファイルで RHSM機能 (`bootc internals publish-rhsm-facts`) を
+有効化するには、`%bcond_with rhsm` を `%bcond_without rhsm` に書き換える。
+
+```bash
+sed -i 's/%bcond_with rhsm/%bcond_without rhsm/' bootc.spec
+```
+
+**注意**: RPM specの `%bcond` マクロは直感に反する命名規則を持つ:
+- `%bcond_with foo` = foo は**デフォルト無効**（`--with foo` で有効化）
+- `%bcond_without foo` = foo は**デフォルト有効**（`--without foo` で無効化）
+
+つまり「rhsmを有効にしたい」場合は `_without` に変更する。
+
+### RPMビルド用コンテナの依存パッケージ
+
+`bootc-fedora-builder:fedora` イメージには以下の特殊な依存が必要:
+
+| パッケージ | 用途 |
+|-----------|------|
+| `cargo-rpm-macros` | Rust RPMビルドマクロ (`%cargo_prep`, `%cargo_build` 等) |
+| `golang-github-cpuguy83-md2man` | manページ生成 (markdown → roff 変換) |
+
+これらが不足すると `rpmbuild` 時にマクロ展開エラーや
+manページ生成エラーが発生する。
+
+### コンテナイメージの更新検知
+
+リモートのコンテナイメージが最新かどうかを判定するには、
+Containerfile のチェックサムを比較する:
+
+```bash
+# ローカルのチェックサム
+LOCAL_SUM=$(md5 -q Containerfile.fedora-builder)
+
+# リモートのチェックサム
+REMOTE_SUM=$(ssh $REMOTE "md5sum ~/Containerfile.fedora-builder | cut -d' ' -f1")
+
+if [[ "$LOCAL_SUM" != "$REMOTE_SUM" ]]; then
+    echo "Containerfile が更新されています。イメージを再ビルドします。"
+fi
+```
+
+イメージの存在確認 (`podman images | grep ...`) だけでは、
+Containerfile 更新後も古いイメージを使い続ける問題がある。
 
 ## コンテナイメージのビルド
 

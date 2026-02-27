@@ -1,3 +1,6 @@
 [submodule "bootc"]
 	path = bootc
 	url = https://github.com/tnk4on/bootc.git
+[submodule "pr-work-private"]
+	path = pr-work-private
+	url = git@github.com:tnk4on/pr-work-private.git

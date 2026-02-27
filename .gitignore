@@ -10,8 +10,8 @@ bootc/vendor/
 # Personal notes (managed separately)
 HANDOFF.md
 
-# Private PR work repository (managed separately)
-pr-work-private/
+# Private PR work repository (managed as submodule)
+# pr-work-private/ is tracked via .gitmodules
 
 # macOS
 .DS_Store

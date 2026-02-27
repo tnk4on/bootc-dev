@@ -174,11 +174,30 @@ podman run --rm -it -v $(pwd):/work:Z -w /work bootc-fedora-builder:latest bash
 Permission denied
 ```
 
-**解決策**: ボリュームマウントに `:Z` オプションを付ける
+SELinux対応には2つのアプローチがある:
+
+**方法1: `:Z` ボリュームマウントオプション**
 
 ```bash
 podman run -v $(pwd):/work:Z ...
 ```
+
+`:Z` はマウント先のSELinuxラベルを `container_file_t` に再設定する。
+ホスト側のファイルラベルが変更される点に注意。
+
+**方法2: `--security-opt label=disable`**
+
+```bash
+podman run --security-opt label=disable -v $(pwd):/work ...
+```
+
+SELinuxチェック自体を無効化する。ホスト側のファイルラベルは変更されない。
+
+**使い分け**:
+- `:Z` は開発用コンテナ（ホストのソースをマウントしてビルドする場合）向き
+- `--security-opt label=disable` はRPMビルド等、ホストファイルの
+  ラベル変更を避けたい場合に適する
+- スクリプト `build_in_fedora.sh` と `remote_rpm_build.sh` では後者を使用
 
 ### Rust バージョンエラー
 
